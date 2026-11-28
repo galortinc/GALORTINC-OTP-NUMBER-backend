@@ -1,25 +1,68 @@
-require('dotenv').config();
 const express = require('express');
 const cors = require('cors');
 const fetch = require('node-fetch');
 const app = express();
-app.use(cors());
+
+// --- CORS FIX: Allow website to call backend from ANY origin ---
+app.use(cors({ origin: '*', methods: ['GET','POST','PUT','DELETE','OPTIONS'], allowedHeaders: ['Content-Type','Authorization'] }));
+app.options('*', cors());
 app.use(express.json());
+
+const API_KEY = process.env.FIVESIM_API_KEY || process.env.FIVESIM_KEY || '';
 const FIVESIM_BASE = 'https://5sim.net/v1';
-const API_KEY = process.env.FIVESIM_API_KEY;
-async function call5sim(path) {
-  const res = await fetch(FIVESIM_BASE + path, { headers: { 'Authorization': 'Bearer ' + API_KEY, 'Accept': 'application/json' } });
-  const text = await res.text();
-  let data; try { data = JSON.parse(text); } catch (e) { data = { raw: text }; }
-  return { status: res.status, data };
+
+async function call5sim(path, method='GET', body=null) {
+  const opts = { method, headers: { 'Authorization': `Bearer ${API_KEY}`, 'Accept': 'application/json', 'Content-Type': 'application/json' } };
+  if (body) opts.body = JSON.stringify(body);
+  const r = await fetch(FIVESIM_BASE + path, opts);
+  const text = await r.text();
+  let data; try { data = JSON.parse(text); } catch { data = { raw: text }; }
+  return { status: r.status, data };
 }
-app.get('/', (req, res) => res.json({ ok: true, service: 'NumberVault Backend', live: !!API_KEY }));
-app.get('/api/health', (req, res) => res.json({ ok: true, hasKey: !!API_KEY, time: new Date().toISOString() }));
-app.get('/api/profile', async (req, res) => { try { const r = await call5sim('/user/profile'); return res.status(r.status).json(r.data); } catch (e) { return res.status(500).json({ error: e.message }); } });
-app.get('/api/prices', async (req, res) => { try { const r = await fetch(FIVESIM_BASE + '/guest/prices?country=' + (req.query.country || 'any') + '&product=' + (req.query.product || 'any')); return res.status(r.status).json(await r.json()); } catch (e) { return res.status(500).json({ error: e.message }); } });
-app.post('/api/buy', async (req, res) => { try { const b = req.body || {}; const r = await call5sim('/user/buy/activation/' + (b.country || 'us') + '/' + (b.operator || 'any') + '/' + (b.product || 'whatsapp')); return res.status(r.status).json(r.data); } catch (e) { return res.status(500).json({ error: e.message }); } });
-app.get('/api/check', async (req, res) => { try { const r = await call5sim('/user/check/' + req.query.id); return res.status(r.status).json(r.data); } catch (e) { return res.status(500).json({ error: e.message }); } });
-app.post('/api/finish', async (req, res) => { try { const r = await call5sim('/user/finish/' + req.body.id); return res.status(r.status).json(r.data); } catch (e) { return res.status(500).json({ error: e.message }); } });
-app.post('/api/cancel', async (req, res) => { try { const r = await call5sim('/user/cancel/' + req.body.id); return res.status(r.status).json(r.data); } catch (e) { return res.status(500).json({ error: e.message }); } });
-const PORT = process.env.PORT || 3001;
-app.listen(PORT, () => console.log('NumberVault backend running on port ' + PORT));
+
+app.get('/', (req,res)=>res.json({ ok:true, service:'NumberVault Backend', time:new Date().toISOString() }));
+app.get('/api/health', (req,res)=>res.json({ ok:true, hasKey: !!API_KEY, time:new Date().toISOString() }));
+app.get('/api/profile', async (req,res)=>{
+  if(!API_KEY) return res.status(500).json({ error:'No API key' });
+  const { status, data } = await call5sim('/user/profile');
+  res.status(status).json(data);
+});
+app.get('/api/balance', async (req,res)=>{
+  if(!API_KEY) return res.status(500).json({ error:'No API key' });
+  const { status, data } = await call5sim('/user/profile');
+  res.status(status).json(data);
+});
+app.get('/api/prices', async (req,res)=>{
+  const country = req.query.country || '';
+  const { status, data } = await call5sim(`/guest/prices?country=${country}`);
+  res.status(status).json(data);
+});
+app.get('/api/products', async (req,res)=>{
+  const { status, data } = await call5sim('/guest/products');
+  res.status(status).json(data);
+});
+app.post('/api/buy', async (req,res)=>{
+  const { country, product, operator } = req.body || {};
+  if(!API_KEY) return res.status(500).json({ error:'No API key' });
+  const { status, data } = await call5sim(`/user/buy/activation/${country}/${operator||'any'}/${product}`, 'GET');
+  res.status(status).json(data);
+});
+app.get('/api/check/:id', async (req,res)=>{
+  const { status, data } = await call5sim(`/user/check/${req.params.id}`);
+  res.status(status).json(data);
+});
+app.get('/api/sms/:id', async (req,res)=>{
+  const { status, data } = await call5sim(`/user/check/${req.params.id}`);
+  res.status(status).json(data);
+});
+app.get('/api/cancel/:id', async (req,res)=>{
+  const { status, data } = await call5sim(`/user/cancel/${req.params.id}`);
+  res.status(status).json(data);
+});
+app.get('/api/finish/:id', async (req,res)=>{
+  const { status, data } = await call5sim(`/user/finish/${req.params.id}`);
+  res.status(status).json(data);
+});
+
+const PORT = process.env.PORT || 8080;
+app.listen(PORT, ()=>console.log('Backend running on port '+PORT));
