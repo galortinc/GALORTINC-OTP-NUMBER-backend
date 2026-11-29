@@ -20,6 +20,12 @@ async function call5sim(path, method='GET', body=null) {
   return { status: r.status, data };
 }
 
+// Public process health only; does not test providers or expose credentials.
+app.get('/health', (req, res) => {
+  res.set('Cache-Control', 'no-store');
+  res.status(200).json({ status: 'ok' });
+});
+
 app.get('/', (req,res)=>res.json({ ok:true, service:'NumberVault Backend', time:new Date().toISOString() }));
 app.get('/api/health', (req,res)=>res.json({ ok:true, hasKey: !!API_KEY, time:new Date().toISOString() }));
 app.get('/api/profile', async (req,res)=>{
